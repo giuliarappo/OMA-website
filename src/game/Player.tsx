@@ -11,34 +11,65 @@ const JUMP_SPEED = 700;
 
 const FALL = isMobile ? 700 : 650;
 
+// --- Animazione (da regolare a gusto) ---
+const STRIDE_PER_PX = 0.08; // fase del passo per pixel percorso: più basso = passi più lunghi e lenti
+const STEP = 4;             // apertura delle gambe (px)
+const LIFT = 3;             // altezza del piede sollevato (px)
+const ARM_SWING = 3;        // oscillazione delle braccia (px)
+const OUTLINE: number | null = 0x050505; // contorno di testa/busto; null = nessun contorno
+
 export type InputState = { left: boolean; right: boolean; jump: boolean };
 type Facing = 1 | -1;
 
+type Pose = {
+  facing: Facing;
+  arm: number;   // oscillazione braccia
+  bob: number;   // 0 o -1: il busto si alza quando le gambe si incrociano
+  stepA: number; // apertura gamba A (la gamba B è l'opposto)
+  liftA: number; // sollevamento piede A
+  liftB: number; // sollevamento piede B
+};
 
-// Solo disegno: swing = oscillazione delle braccia, legSwing = delle gambe
-function drawPlayer(g: Graphics, swing: number, legSwing: number, facing: Facing) {
+// Si disegna sempre "guardando a destra"; box() specchia le x se guarda a sinistra
+function drawPlayer(g: Graphics, pose: Pose) {
+  const { facing, arm, bob, stepA, liftA, liftB } = pose;
+
+  const box = (x: number, y: number, w: number, h: number, color: number, outline = false) => {
+    const px = facing === 1 ? x : PLAYER_WIDTH - x - w;
+    if (outline && OUTLINE !== null) {
+      g.rect(px - 1, y - 1, w + 2, h + 2).fill({ color: OUTLINE });
+    }
+    g.rect(px, y, w, h).fill({ color });
+  };
+
+  const leg = (hipX: number, step: number, lift: number) => {
+    box(hipX + Math.trunc(step / 2), 31 + bob, 5, 8 - bob, 0xffffff); // coscia
+    box(hipX + step, 38 - lift, 5, 7, 0xd8d8d8);                      // stinco
+    box(hipX + step, 45 - lift, 7, 3, 0xffffff);                      // scarpa (punta in avanti)
+  };
+
   g.clear();
-  g.rect(2, 2, 20, 44).fill({ color: 0x050505 });
-  g.rect(6, 6, 14, 12).fill({ color: 0xffffff }).stroke({ color: 0x050505, width: 2, pixelLine: true });
-  g.rect(6, 2, 14, 5).fill({ color: 0xd0d0d0 });
-  g.rect(facing === 1 ? 17 : 0, 6, 8, 3).fill({ color: 0xffffff });
-  g.rect(facing === 1 ? 15 : 6, 10, 3, 3).fill({ color: 0x080808 });
-  g.rect(facing === 1 ? 9 : 15, 10, 3, 3).fill({ color: 0x080808 });
-  g.rect(6, 18, 14, 14).fill({ color: 0xf2f2f2 }).stroke({ color: 0x050505, width: 2, pixelLine: true });
 
-  const frontArm = facing === 1 ? 19 : 0;
-  const backArm = facing === 1 ? 0 : 19;
-  g.rect(backArm, 20, 5, 8).fill({ color: 0xd0d0d0 });
-  g.rect(backArm + (facing === 1 ? -swing : swing), 27, 5, 6).fill({ color: 0xc0c0c0 });
-  g.rect(frontArm, 20, 5, 8).fill({ color: 0xd0d0d0 });
-  g.rect(frontArm + (facing === 1 ? swing : -swing), 27, 5, 6).fill({ color: 0xc0c0c0 });
+  // Testa
+  box(5, 6 + bob, 14, 12, 0xffffff, true);
+  box(5, 2 + bob, 14, 5, 0xd0d0d0);   // cappello
+  box(16, 6 + bob, 8, 3, 0xffffff);   // visiera
+  box(8, 10 + bob, 3, 3, 0x080808);   // occhi
+  box(14, 10 + bob, 3, 3, 0x080808);
 
-  g.rect(7, 31, 5, 8).fill({ color: 0xffffff });
-  g.rect(7 + legSwing, 38, 5, 8).fill({ color: 0xd8d8d8 });
-  g.rect(13, 31, 5, 8).fill({ color: 0xffffff });
-  g.rect(13 - legSwing, 38, 5, 8).fill({ color: 0xd8d8d8 });
-  g.rect(facing === 1 ? 10 + legSwing : 4 + legSwing, 44, 8, 3).fill({ color: 0xffffff });
-  g.rect(facing === 1 ? 16 - legSwing : 10 - legSwing, 44, 8, 3).fill({ color: 0xffffff });
+  // Busto
+  box(5, 18 + bob, 14, 14, 0xf2f2f2, true);
+
+  // Braccia (quella sinistra va col contrario della destra)
+  box(0, 20 + bob, 5, 8, 0xd0d0d0);
+  box(0 - arm, 27 + bob, 5, 6, 0xc0c0c0);
+  box(19, 20 + bob, 5, 8, 0xd0d0d0);
+  box(19 + arm, 27 + bob, 5, 6, 0xc0c0c0);
+
+  // Gambe
+  leg(6, stepA, liftA);
+  leg(13, -stepA, liftB);
+
   g.zIndex = 1;
 }
 
@@ -57,7 +88,7 @@ export class Player {
   private spawn: { x: number; y: number };
   private world: { width: number; height: number };
   private facing: Facing = 1;
-  private time = 0;            // per l'animazione del passo
+  private stride = 0;          // fase del passo, legata ai pixel percorsi
   private jumpLocked = false;  // un salto per ogni pressione del tasto
   private drawnKey = "";       // evita di ridisegnare se la posa non cambia
   private isFalling = false;
@@ -88,7 +119,6 @@ export class Player {
   }
 
   update(dt: number, input: InputState, platforms: Rect[]) {
-    this.time += dt;
     const wasGrounded = this.grounded;
     // Movimento orizzontale con un po' di inerzia
     const direction = Number(input.right) - Number(input.left);
@@ -128,35 +158,48 @@ export class Player {
       this.onFall?.();
       this.isFalling = true;
     }
-    
+
     // Caduto fuori dal mondo: riparte dallo spawn
     if (this.y > this.world.height + 120) this.respawn();
+
+    // Il passo avanza in base alla distanza percorsa, non al tempo
+    const speed = Math.abs(this.vx);
+    if (this.grounded && speed > 12) this.stride += speed * dt * STRIDE_PER_PX;
+    else if (this.grounded) this.stride = 0;
 
     this.render();
   }
 
   // Aggiorna posizione e posa sullo schermo
   private render() {
-    const moving = Math.abs(this.vx) > 12;
-    const phase = moving ? this.time * 10 : 0;
-    const swing = Math.round(Math.sin(phase) * 4);
-    const legSwing = Math.round(Math.sin(phase) * 3);
+    const still = this.grounded && Math.abs(this.vx) <= 12;
+    const p = this.grounded ? this.stride : Math.PI / 4; // in aria: posa di salto
+    const s = still ? 0 : Math.sin(p);
+    const c = still ? 0 : Math.cos(p);
 
-    const key = `${swing}|${legSwing}|${this.facing}`;
+    const pose: Pose = {
+      facing: this.facing,
+      arm: Math.round(s * ARM_SWING),
+      bob: still ? 0 : -Math.round(1 - Math.abs(s)),
+      stepA: Math.round(s * STEP),
+      liftA: Math.round(Math.max(0, c) * LIFT),   // piede alzato mentre la gamba va avanti
+      liftB: Math.round(Math.max(0, -c) * LIFT),
+    };
+
+    const key = `${pose.facing}|${pose.arm}|${pose.bob}|${pose.stepA}|${pose.liftA}|${pose.liftB}`;
     if (key !== this.drawnKey) {
-      
       this.drawnKey = key;
-      drawPlayer(this.view, swing, legSwing, this.facing);
+      drawPlayer(this.view, pose);
     }
 
     this.view.position.set(Math.round(this.x), Math.round(this.y));
   }
 
-    moveTo(x: number, y: number) {
-        this.x = x;
-        this.y = y;
-        this.vx = 0;
-        this.vy = 0;
-        this.render();
-    }
+  moveTo(x: number, y: number) {
+    this.x = x;
+    this.y = y;
+    this.vx = 0;
+    this.vy = 0;
+    this.render();
+  }
 }
