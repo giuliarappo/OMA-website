@@ -119,7 +119,7 @@ export const SALA_RITRATTI: RoomConfig = {
         { x: 0, y: 650, w: 110, h: 80 },
         { x: 270, y: 650, w: 1930, h: 80 },   // in mezzo il buco (110 → 270)
     ],
-    doors: [{ platformIndex: 1, target: "/", kind: "exit", x: 1490 }],
+    doors: [{ platformIndex: 1, target: "/game", kind: "exit", x: 1490 }],
     fallTarget: "/",                    // cadere nel buco riporta all'hub, come prima
     assets: TEAM.map((m) => m.thumb),
     decor: (ctx) => [

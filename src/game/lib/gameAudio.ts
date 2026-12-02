@@ -42,6 +42,63 @@ let masterGain: GainNode | null = null;
 const buffers = new Map<SoundName, AudioBuffer>();
 const loading = new Map<SoundName, Promise<void>>();
 let unlockBound = false;
+let musicWanted = false;
+let musicRetryBound = false;
+
+
+function pauseForBackground() {
+  stopWalkSound();
+  if (backgroundMusic && musicWanted && !backgroundMusic.paused) {
+    backgroundMusic.pause();
+  }
+  if (ctx?.state === "running") void ctx.suspend().catch(() => {});
+}
+
+function resumeFromBackground() {
+  if (!musicWanted || document.hidden) return;
+  if (ctx?.state === "suspended") void ctx.resume().catch(() => {});
+  void tryStartBackgroundMusic();
+}
+
+function bindMusicRetry() {
+  if (musicRetryBound || typeof window === "undefined") return;
+  musicRetryBound = true;
+  const retry = () => {
+    void tryStartBackgroundMusic().finally(() => {
+      if (backgroundMusic && !backgroundMusic.paused) {
+        ["pointerdown", "touchstart", "keydown"].forEach((event) =>
+          window.removeEventListener(event, retry),
+        );
+        musicRetryBound = false;
+      }
+    });
+  };
+  ["pointerdown", "touchstart", "keydown"].forEach((event) =>
+    window.addEventListener(event, retry, { passive: true }),
+  );
+}
+
+async function tryStartBackgroundMusic() {
+  if (!backgroundMusic || !musicWanted || document.hidden) return;
+  try {
+    await backgroundMusic.play();
+  } catch (err) {
+    // L'autoplay può richiedere il primo gesto dell'utente: conserviamo
+    // l'intenzione e ritentiamo in bindMusicRetry().
+    console.warn("[music] play() fallito:", err instanceof Error ? err.name : err);
+    bindMusicRetry();
+  }
+}
+
+if (typeof document !== "undefined") {
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) pauseForBackground();
+    else resumeFromBackground();
+  });
+  window.addEventListener("pagehide", pauseForBackground);
+  window.addEventListener("pageshow", resumeFromBackground);
+  window.addEventListener("freeze", pauseForBackground);
+}
 
 function getContext(): AudioContext | null {
   if (typeof window === "undefined") return null;
@@ -64,6 +121,7 @@ function bindUnlock() {
   const unlock = () => {
     const c = getContext();
     if (c && c.state !== "running") void c.resume().catch(() => {});
+    void tryStartBackgroundMusic();
     if (c && c.state === "running") {
       events.forEach((e) => window.removeEventListener(e, unlock));
       unlockBound = false;
@@ -173,7 +231,6 @@ export function playGameSoundThen(name: SoundName, callback: () => void, maxMs =
 // ---------------------------------------------------------------------------
 
 let backgroundMusic: HTMLAudioElement | null = null;
-let backgroundMusicStarted = false;
 
 export function startBackgroundMusic() {
   if (typeof window === "undefined") return;
@@ -185,24 +242,16 @@ export function startBackgroundMusic() {
     backgroundMusic.volume = 0.28;
   }
 
-  if (backgroundMusicStarted && !backgroundMusic.paused) {
-    return;
-  }
-
-  backgroundMusicStarted = true;
-
-  void backgroundMusic.play().catch((err) => {
-    console.warn("[music] play() fallito:", err?.name, err?.message);
-    backgroundMusicStarted = false;
-  });
+  musicWanted = true;
+  void tryStartBackgroundMusic();
 }
 
 export function stopBackgroundMusic() {
+  musicWanted = false;
   if (!backgroundMusic) return;
 
   backgroundMusic.pause();
   backgroundMusic.currentTime = 0;
-  backgroundMusicStarted = false;
 }
 
 export function setBackgroundMusicVolume(volume: number) {
@@ -213,11 +262,8 @@ export function setBackgroundMusicVolume(volume: number) {
 
 export function playDoorActivationSound() {
   if (typeof window === "undefined") return;
-  const AudioContextConstructor = window.AudioContext
-    || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!AudioContextConstructor) return;
-
-  const context = new AudioContextConstructor();
+  const context = getContext();
+  if (!context || !masterGain) return;
   const oscillator = context.createOscillator();
   const gain = context.createGain();
   const start = context.currentTime;
@@ -228,7 +274,7 @@ export function playDoorActivationSound() {
   gain.gain.exponentialRampToValueAtTime(0.055, start + 0.012);
   gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.13);
   oscillator.connect(gain);
-  gain.connect(context.destination);
+  gain.connect(masterGain);
   void context.resume().then(() => {
     oscillator.start(start);
     oscillator.stop(start + 0.14);

@@ -44,8 +44,8 @@ export default function OffertaFormativa() {
   const [, navigate] = useLocation();
   
   const backdropStyle = {
-    "--offer-bg": "url('/assets/offer-bg_5d3274ec.jpg')",
-    "--offer-bg-mobile": "url('/assets/offer-bg-mobile_7c21efa4.jpg')",
+    "--offer-bg": "url('/assets/OMA_Hero.png')",
+    "--offer-bg-mobile": "url('/assets/OMA_Hero.png')",
   } as CSSProperties;
 
   const handleSideClick = (event: React.MouseEvent<HTMLElement>) => {

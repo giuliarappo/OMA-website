@@ -3,7 +3,7 @@ import { drawPlatforms, setBackdrop, type Rect } from "./utils_graphics";
 import { Door, DOOR_WIDTH } from "./Door";
 import { Player, PLAYER_HEIGHT, PLAYER_WIDTH, type InputState } from "./Player";
 import type { Decor, DecorContext, RoomConfig, ViewInfo } from "./rooms";
-import { playGameSound, playGameSoundThen, preloadGameSounds, preloadWalkSound, startWalkSound, stopWalkSound } from "./lib/gameAudio";
+import { playGameSound, playGameSoundThen, preloadGameSounds, preloadWalkSound, startBackgroundMusic, stopBackgroundMusic, startWalkSound, stopWalkSound } from "./lib/gameAudio";
 
 const lastDoorUsed = new Map<string, string>();
 
@@ -51,7 +51,8 @@ export class Game {
     
     this.player.onFall = () => {
       playGameSound("fall");
-    } 
+      if (this.room.fallTarget) this.leave(this.room.fallTarget);
+    };
 
     
     
@@ -99,6 +100,7 @@ export class Game {
     this.ready = true;
     this.host.appendChild(this.app.canvas);
     this.buildWorld();
+    if (this.room.music) startBackgroundMusic();
     this.bindInput();
     this.app.stage.addChild(this.world);
     this.app.ticker.add(this.update);
@@ -107,6 +109,7 @@ export class Game {
   destroy() {
     this.destroyed = true;
     stopWalkSound();
+    if (this.room.music) stopBackgroundMusic();
     window.removeEventListener("keydown", this.onKeyDown);
     window.removeEventListener("keyup", this.onKeyUp);
     window.removeEventListener("blur", this.onBlur);

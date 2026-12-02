@@ -9,6 +9,7 @@ function Router() {
     <Switch>
       <Route path="/"> <Home/> </Route>
       <Route path="/contattaci"> <OffertaFormativa/> </Route>
+      <Route path="/corsi"> <OffertaFormativa/> </Route>
       <Route path="/game">{() => <GameCanvas room={HUB} />}</Route>
       <Route path="/cosa-facciamo">{() => <GameCanvas room={COSA_FACCIAMO} />}</Route>
       <Route path="/chi-siamo">{() => <GameCanvas room={SALA_RITRATTI} />}</Route>
